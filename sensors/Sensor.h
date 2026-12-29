@@ -112,6 +112,7 @@ class SysfsPollingOneShotSensor : public OneShotSensor {
     struct pollfd mPolls[2];
     int mWaitPipeFd[2];
     int mPollFd;
+    int mPowerOnFd;
 };
 
 inline std::string getTouchscreenBasePath() {
