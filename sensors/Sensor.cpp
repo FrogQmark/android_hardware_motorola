@@ -14,25 +14,6 @@
 
 namespace {
 
-static char readChar(int fd, bool seek) {
-    char c;
-    int rc;
-
-    if (seek) {
-        rc = lseek(fd, 0, SEEK_SET);
-        if (rc) {
-            return -1;
-        }
-    }
-
-    rc = read(fd, &c, sizeof(c));
-    if (rc != 1) {
-        return -1;
-    }
-
-    return c;
-}
-
 static bool readBool(int fd, bool seek) {
     char c;
     int rc;
@@ -230,7 +211,7 @@ SysfsPollingOneShotSensor::SysfsPollingOneShotSensor(
         int32_t sensorHandle, ISensorsEventCallback* callback, const std::string& pollPath,
         const std::string& enablePath, const std::string& name, const std::string& typeAsString,
         SensorType type)
-    : OneShotSensor(sensorHandle, callback), mPowerOnFd(-1) {
+    : OneShotSensor(sensorHandle, callback) {
     mSensorInfo.name = name;
     mSensorInfo.type = type;
     mSensorInfo.typeAsString = typeAsString;
@@ -261,11 +242,6 @@ SysfsPollingOneShotSensor::SysfsPollingOneShotSensor(
         return;
     }
 
-    mPowerOnFd = open((kTsPath + "poweron").c_str(), O_RDONLY | O_CLOEXEC);
-    if (mPowerOnFd < 0) {
-        ALOGW("failed to open poweron path %s: %d", (kTsPath + "poweron").c_str(), mPowerOnFd);
-    }
-
     mPolls[0] = {
             .fd = mWaitPipeFd[0],
             .events = POLLIN,
@@ -283,10 +259,6 @@ bool SysfsPollingOneShotSensor::opened() {
 
 SysfsPollingOneShotSensor::~SysfsPollingOneShotSensor() {
     interruptPoll();
-    if (mPowerOnFd >= 0) {
-        close(mPowerOnFd);
-        mPowerOnFd = -1;
-    }
 }
 
 void SysfsPollingOneShotSensor::writeEnable(bool enable) {
@@ -338,32 +310,12 @@ void SysfsPollingOneShotSensor::run() {
         } else {
             // Cannot hold lock while polling.
             runLock.unlock();
-            int rc = poll(mPolls, 2, 200);
+            int rc = poll(mPolls, 2, -1);
             runLock.lock();
 
             if (rc < 0) {
                 ALOGE("failed to poll: %d", rc);
                 mStopThread = true;
-                continue;
-            }
-
-            if (rc == 0) {
-                if (mIsEnabled && mMode == OperationMode::NORMAL && mPowerOnFd >= 0) {
-                    char state = readChar(mPowerOnFd, true /* seek */);
-                    if (state == '0') {
-                        writeEnable(false);
-                        writeEnable(true);
-                        for (int i = 0; i < 15; i++) {
-                            poll(nullptr, 0, 20);
-                            state = readChar(mPowerOnFd, true /* seek */);
-                            if (state == '1') {
-                                break;
-                            }
-                        }
-                        ALOGI("Recovered %s after panel-off race (poweron=%c)",
-                              mSensorInfo.name.c_str(), state > 0 ? state : '?');
-                    }
-                }
                 continue;
             }
 
