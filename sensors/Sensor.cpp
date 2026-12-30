@@ -338,7 +338,7 @@ void SysfsPollingOneShotSensor::run() {
         } else {
             // Cannot hold lock while polling.
             runLock.unlock();
-            int rc = poll(mPolls, 2, 1000);
+            int rc = poll(mPolls, 2, 200);
             runLock.lock();
 
             if (rc < 0) {
